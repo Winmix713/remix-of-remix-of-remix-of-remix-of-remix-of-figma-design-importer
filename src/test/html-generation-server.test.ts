@@ -4,7 +4,7 @@ const { streamResponse } = vi.hoisted(() => ({ streamResponse: vi.fn() }));
 vi.mock("@lovable.dev/ai-gateway", async (original) => ({ ...await original<typeof import("@lovable.dev/ai-gateway")>(), streamResponse }));
 import { handleGeneration } from "@/lib/html-generation.server";
 import { MAX_GENERATION_BYTES, readGenerationResponse } from "@/lib/html-generation";
-import { RequestRejectedError } from "@lovable.dev/ai-gateway";
+import { PaymentRequiredError, RequestRejectedError } from "@lovable.dev/ai-gateway";
 import { MULTIPASS_WARNING, SOURCE_KEYS } from "@/lib/generation-pipeline";
 
 const sources = { figmaDesign: "const data={};", jsx: "<main>Hello</main>", jsxCss: "main{}", figmaCss: "main{color:red}" };
@@ -62,9 +62,9 @@ describe("generation server", () => {
     expect(await response.json()).toMatchObject({ message: expect.stringContaining("8 MB") });
     expect(streamResponse).not.toHaveBeenCalled();
   });
-  it("processes multi-megabyte sources without sending the full context to one call", async () => {
+  it("processes large allowed sources without sending the full context to one call", async () => {
     streamResponse.mockImplementation(async (payload) => events(JSON.stringify(payload.text.format.name === "source_reference" ? { reference: "main color:red" } : files)));
-    const large = { ...sources, figmaCss: '.x{color:red}\n'.repeat(200_000) };
+    const large = { ...sources, figmaCss: '.x{color:red}\n'.repeat(60_000) };
     await readGenerationResponse(await handleGeneration(request(large)), () => {});
     const analysis = streamResponse.mock.calls.filter(([payload]) => payload.text.format.name === "source_reference");
     expect(analysis.map(([payload]) => payload.input[0].content.split("\n").slice(1).join("\n")).join("")).toBe(large.figmaCss);
@@ -110,5 +110,17 @@ describe("generation server", () => {
   it("rejects a stream with valid files but no completed event", async () => {
     streamResponse.mockResolvedValue((async function* () { yield { type: "response.output_text.delta", delta: JSON.stringify(files) }; })());
     await expect(readGenerationResponse(await handleGeneration(request()), () => {})).rejects.toThrow();
+  });
+  it("rejects high-call input before spending any AI credits", async () => {
+    const response = await handleGeneration(request({ ...sources, figmaDesign: "x".repeat(4_300_000) }));
+    expect(response.status).toBe(422);
+    expect(await response.json()).toMatchObject({ message: expect.stringContaining("Nem indult AI-hívás") });
+    expect(streamResponse).not.toHaveBeenCalled();
+  });
+  it("stops on payment failure without retrying or generating final files", async () => {
+    streamResponse.mockImplementationOnce(async () => events(JSON.stringify({ reference: "First part" })))
+      .mockRejectedValueOnce(new PaymentRequiredError("Payment required"));
+    await expect(readGenerationResponse(await handleGeneration(request({ ...sources, figmaCss: "x".repeat(90_000) })), () => {})).rejects.toThrow(/új próbálkozás elölről indul/);
+    expect(streamResponse).toHaveBeenCalledTimes(2);
   });
 });

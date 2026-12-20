@@ -1,5 +1,7 @@
 # Current work
 
+- [x] Add economical bounded analysis, complete call estimates and pre-inference safety checks; 86 tests pass, credit-failure recovery and desktop/mobile controls verified with mocked AI responses.
+
 - [x] Verify Figma export completeness against received data; missing layers, truncated text and actual 6001-layer browser download checked (Figma response mocked).
 - [x] Add in-app AI layer and reusable-component analysis with bounded sequential processing; real Gateway browser call verified on synthetic data.
 - [x] Show import steps and recovery messages; 81 tests pass, desktop/mobile browser flows checked.

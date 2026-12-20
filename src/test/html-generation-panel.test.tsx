@@ -11,6 +11,18 @@ function fillSources() {
 }
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 describe("generation controls", () => {
+  it("blocks oversized call plans without making any request", () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    render(<HtmlGenerationPanel figmaDesign={"x".repeat(4_300_000)} />);
+    fillSources();
+    expect(screen.getByRole("alert")).toHaveTextContent("Nem indult AI-hívás");
+    const button = screen.getByRole("button", { name: "HTML és CSS generálása" });
+    expect(button).toBeDisabled();
+    fireEvent.click(button);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(screen.getByLabelText("JSX-kód")).toHaveValue("<main>Hello</main>");
+  });
   it("requires explicit multipass consent and shows stage progress", async () => {
     let finish!: (value: Response) => void;
     const fetchMock = vi.fn().mockImplementation(() => new Promise<Response>((resolve) => { finish = resolve; }));

@@ -4,7 +4,7 @@ import { copyText } from "@/lib/clipboard";
 import { deliverFile } from "@/lib/download";
 import { readGenerationResponse, validateSources, type GeneratedFiles } from "@/lib/html-generation";
 import { cleanFigmaCss, type CssCleanupResult } from "@/lib/css-cleanup";
-import { generationPlan } from "@/lib/generation-pipeline";
+import { generationPlan, MAX_PIPELINE_CALLS, pipelineBudgetMessage } from "@/lib/generation-pipeline";
 
 type Inputs = { jsx: string; jsxCss: string; figmaCss: string };
 const fields = [
@@ -64,7 +64,7 @@ export function HtmlGenerationPanel({ figmaDesign, initialInputs, sample = false
   };
 
   const generate = async () => {
-    if (requestRef.current || !ready || (plan.multipass && !allowMultipass)) return;
+    if (requestRef.current || !ready || plan.blocked || (plan.multipass && !allowMultipass)) return;
     let validated;
     try { validated = validateSources(sources); }
     catch (error) { setMessage(error instanceof Error ? error.message : "Ellenőrizd a kódforrásokat."); return; }
@@ -80,7 +80,7 @@ export function HtmlGenerationPanel({ figmaDesign, initialInputs, sample = false
       await readGenerationResponse(response, (event) => {
         if (requestRef.current !== controller || controller.signal.aborted) return;
         if (event.type === "progress") setCharacters(event.characters);
-        if (event.type === "stage") setStage(event.message);
+        if (event.type === "stage") { setStage(event.message); setCharacters(0); }
         if (event.type === "result") files = event.files;
       });
       if (files && requestRef.current === controller && !controller.signal.aborted) {
@@ -132,10 +132,11 @@ export function HtmlGenerationPanel({ figmaDesign, initialInputs, sample = false
       <div className="flex flex-wrap gap-2">
         {plan.multipass && <div className="generator-source w-full rounded-xl p-3 text-xs leading-relaxed" role="note">
           <p className="font-medium">Nagy források · többlépcsős feldolgozás</p>
-          <p className="mt-2 text-muted-foreground">Minden forrásrészt külön elemzünk: {plan.analysisCalls} elemzőhívás, szükség esetén további összehangoló hívások, majd 1 végső generálás. Nem kell kézzel kisebb felületre bontanod. Az összevont AI-referenciák nem veszteségmentesek; részletek és animációs állapotok egyszerűsödhetnek. Több idő és AI-költség várható. Tartsd nyitva az oldalt a befejezésig.</p>
-          <label className="mt-3 flex items-start gap-2"><input type="checkbox" className="mt-0.5 shrink-0" checked={allowMultipass} disabled={pending} onChange={(event) => setAllowMultipass(event.target.checked)} />Engedélyezem a több AI-hívást és az összevont referenciákból készülő generálást.</label>
+          <p className="mt-2 text-muted-foreground">{plan.analysisCalls} elemzőhívás, legfeljebb {plan.mergeCalls} összehangoló hívás és 1 végső generálás: összesen legfeljebb {plan.maxCalls} AI-hívás. A nagyobb forrásrészek kevesebb külön hívást igényelnek; minden karakter feldolgozásra kerül. Az összevont AI-referenciák nem veszteségmentesek; részletek és animációs állapotok egyszerűsödhetnek.</p>
+          <p className="mt-2 text-muted-foreground">Biztonsági korlát: {MAX_PIPELINE_CALLS} AI-hívás. Ez nem árbecslés, és nem garantálja, hogy elegendő az AI-keret. Megszakítás után az új próba elölről indul. Tartsd nyitva az oldalt.</p>
+          {plan.blocked ? <p role="alert" className="mt-3">{pipelineBudgetMessage(plan.maxCalls)}</p> : <label className="mt-3 flex items-start gap-2"><input type="checkbox" className="mt-0.5 shrink-0" checked={allowMultipass} disabled={pending} onChange={(event) => setAllowMultipass(event.target.checked)} />Engedélyezem a több AI-hívást és az összevont referenciákból készülő generálást.</label>}
         </div>}
-        <button type="button" onClick={() => void generate()} disabled={!ready || pending || (plan.multipass && !allowMultipass)} className="generator-submit"><Sparkles size={14} />{pending ? "Generálás folyamatban…" : "HTML és CSS generálása"}</button>
+        <button type="button" onClick={() => void generate()} disabled={!ready || pending || plan.blocked || (plan.multipass && !allowMultipass)} className="generator-submit"><Sparkles size={14} />{pending ? "Generálás folyamatban…" : "HTML és CSS generálása"}</button>
         {pending && <button type="button" className="preset-button" onClick={stop}><Square size={11} />Leállítás</button>}
       </div>
       <div aria-live="polite" role="status" className="mt-3 text-xs leading-relaxed text-muted-foreground">

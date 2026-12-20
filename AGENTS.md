@@ -35,7 +35,7 @@ use the editor.
 
 ## HTML/CSS generation
 - Keep AI inference in the server-only generation helper and expose a validated same-origin streaming route; send only the four explicit code fields, never Figma credentials. Why: model credentials and import tokens must not reach the client or generation payload.
-- Large sources use bounded, sequential hierarchical reference analysis before final generation; cover every raw fragment and disclose lossy reference merging. Why: raising the transport budget cannot raise model context capacity.
+- Large sources use bounded, sequential hierarchical reference analysis with a conservative total-call ceiling enforced before inference; cover every raw fragment and disclose lossy merging. Why: transport capacity does not guarantee affordable or complete AI processing.
 
 ## Figma quality analysis
 - Compare exports by parsing their JSON literal without evaluating JavaScript; keep AI layer analysis server-only and accept only a validated structural projection through a same-origin streaming route. Why: completeness checks must be deterministic and Figma credentials must never enter inference.

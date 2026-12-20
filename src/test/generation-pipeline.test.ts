@@ -11,7 +11,16 @@ describe("large source planning", () => {
   });
   it("keeps small requests direct and reports analysis calls for large sources", () => {
     const sources = { figmaDesign: "data", jsx: "<main/>", jsxCss: "main{}", figmaCss: "main{}" };
-    expect(generationPlan(sources)).toEqual({ multipass: false, analysisCalls: 0 });
-    expect(generationPlan({ ...sources, figmaCss: "x".repeat(60_000) })).toEqual({ multipass: true, analysisCalls: 4 });
+    expect(generationPlan(sources)).toEqual({ multipass: false, analysisCalls: 0, mergeCalls: 0, maxCalls: 1, blocked: false });
+    expect(generationPlan({ ...sources, figmaCss: "x".repeat(60_000) })).toEqual({ multipass: true, analysisCalls: 2, mergeCalls: 0, maxCalls: 3, blocked: false });
+  });
+  it("includes hierarchical merges and blocks expensive jobs before inference", () => {
+    const sources = { figmaDesign: "x".repeat(PART_CHARS * 271), jsx: "jsx", jsxCss: "css", figmaCss: "css" };
+    expect(generationPlan(sources)).toEqual({ multipass: true, analysisCalls: 271, mergeCalls: 40, maxCalls: 312, blocked: true });
+  });
+  it("allows exactly 40 calls and blocks the next analysis part", () => {
+    const sources = { figmaDesign: "x".repeat(PART_CHARS * 33), jsx: "jsx", jsxCss: "css", figmaCss: "css" };
+    expect(generationPlan(sources)).toMatchObject({ maxCalls: 40, blocked: false });
+    expect(generationPlan({ ...sources, figmaDesign: sources.figmaDesign + "x" })).toMatchObject({ maxCalls: 41, blocked: true });
   });
 });
