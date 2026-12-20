@@ -26,6 +26,6 @@ describe("large source planning", () => {
   it("reduces a 4.3-million-character file from 135 analyses to 23 without raising the call ceiling", () => {
     const sources = { figmaDesign: "x".repeat(4_300_000), jsx: "jsx", jsxCss: "css", figmaCss: "css" };
     expect(splitSource(sources.figmaDesign).join("")).toBe(sources.figmaDesign);
-    expect(generationPlan(sources)).toMatchObject({ analysisCalls: 23, maxCalls: 27, blocked: false });
+    expect(generationPlan(sources)).toMatchObject({ analysisCalls: 23, maxCalls: 28, blocked: false });
   });
 });

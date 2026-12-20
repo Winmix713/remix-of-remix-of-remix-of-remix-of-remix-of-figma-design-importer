@@ -7,7 +7,9 @@ export const PART_CHARS = 192_000;
 export const MERGE_BATCH = 8;
 export const MAX_PIPELINE_CALLS = 40;
 export const REFERENCE_CHARS = 10_000;
+// Prompt target and accepted hard limit are separate; never slice an AI reference.
 export const NOTE_CHARS = 2_000;
+export const MAX_NOTE_CHARS = 4_000;
 export const SOURCE_KEYS = ["figmaDesign", "jsx", "jsxCss", "figmaCss"] as const;
 export const MULTIPASS_WARNING = "Többlépcsős generálás: minden forrásrész elemzésre került, de a végső kód összevont AI-referenciákból készült. Ez nem veszteségmentes átalakítás: apró részletek, ismétlődő animációs állapotok és dinamikus működés egyszerűsödhetnek. Ellenőrizd az eredményt a Figmához képest.";
 
@@ -33,7 +35,7 @@ export function generationPlan(sources: GenerationSources) {
   if (multipass) for (const key of SOURCE_KEYS) {
     if (sources[key].length <= REFERENCE_CHARS) continue;
     let notes = splitSource(sources[key]).length;
-    while (notes * (NOTE_CHARS + 100) > REFERENCE_CHARS) {
+    while (notes * (MAX_NOTE_CHARS + 100) > REFERENCE_CHARS) {
       notes = Math.ceil(notes / MERGE_BATCH);
       mergeCalls += notes;
     }

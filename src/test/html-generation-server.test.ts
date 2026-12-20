@@ -5,7 +5,7 @@ vi.mock("@lovable.dev/ai-gateway", async (original) => ({ ...await original<type
 import { handleGeneration } from "@/lib/html-generation.server";
 import { MAX_GENERATION_BYTES, readGenerationResponse } from "@/lib/html-generation";
 import { PaymentRequiredError, RequestRejectedError } from "@lovable.dev/ai-gateway";
-import { MULTIPASS_WARNING, PART_CHARS, SOURCE_KEYS } from "@/lib/generation-pipeline";
+import { generationPlan, MAX_NOTE_CHARS, MULTIPASS_WARNING, PART_CHARS, SOURCE_KEYS } from "@/lib/generation-pipeline";
 
 const sources = { figmaDesign: "const data={};", jsx: "<main>Hello</main>", jsxCss: "main{}", figmaCss: "main{color:red}" };
 const files = { html: '<!doctype html><html><head><link rel="stylesheet" href="styles.css"></head><body>Hello</body></html>', css: "main{color:red}", warnings: [] };
@@ -94,8 +94,40 @@ describe("generation server", () => {
     expect(received).toContainEqual({ type: "stage", message: expect.stringContaining("Referenciák összehangolása") });
   });
   it("does not generate final files when an analysis is invalid or interrupted", async () => {
-    streamResponse.mockResolvedValue(events(JSON.stringify({ reference: "x".repeat(2001) })));
+    streamResponse.mockResolvedValue(events(JSON.stringify({ reference: "x".repeat(MAX_NOTE_CHARS + 1) })));
     await expect(readGenerationResponse(await handleGeneration(request({ ...sources, figmaCss: "x".repeat(60_000) })), () => {})).rejects.toThrow();
+    expect(streamResponse).toHaveBeenCalledOnce();
+  });
+  it.each([2259, MAX_NOTE_CHARS])("preserves a %i-character reference without truncation or retry", async (length) => {
+    const reference = "R".repeat(length - 8) + "END-MARK";
+    streamResponse.mockImplementation(async (payload) => events(JSON.stringify(payload.text.format.name === "source_reference" ? { reference } : files)));
+    const received: unknown[] = [];
+    await readGenerationResponse(await handleGeneration(request({ ...sources, figmaCss: "x".repeat(60_000) })), (event) => received.push(event));
+    expect(streamResponse).toHaveBeenCalledTimes(2);
+    expect(streamResponse.mock.calls.at(-1)?.[0].input[0].content).toContain(reference);
+    expect(streamResponse.mock.calls[0]?.[0].text.format.schema.properties.reference.maxLength).toBe(MAX_NOTE_CHARS);
+    expect(received).toContainEqual({ type: "result", files: { ...files, warnings: [MULTIPASS_WARNING] } });
+  });
+  it("merges maximum-length notes within the conservative call estimate", async () => {
+    const large = { ...sources, figmaDesign: "x".repeat(4_300_000) };
+    streamResponse.mockImplementation(async (payload) => events(JSON.stringify(payload.text.format.name === "source_reference" ? { reference: "R".repeat(MAX_NOTE_CHARS) } : files)));
+    await readGenerationResponse(await handleGeneration(request(large)), () => {});
+    expect(streamResponse).toHaveBeenCalledTimes(28);
+    expect(streamResponse.mock.calls.length).toBeLessThanOrEqual(generationPlan(large).maxCalls);
+    expect(streamResponse.mock.calls.at(-1)?.[0].input[0].content.length).toBeLessThan(48_000);
+  });
+  it.each([
+    ["{", "JSON"],
+    [JSON.stringify({ reference: " " }), "üres"],
+    [JSON.stringify({ reference: "x".repeat(MAX_NOTE_CHARS + 1) }), "4000 karakteres"],
+  ])("explains invalid analysis without replaying inference", async (output, reason) => {
+    streamResponse.mockResolvedValue(events(output));
+    await expect(readGenerationResponse(await handleGeneration(request({ ...sources, figmaCss: "x".repeat(60_000) })), () => {})).rejects.toThrow(reason);
+    expect(streamResponse).toHaveBeenCalledOnce();
+  });
+  it("identifies final file validation failures without exposing source content", async () => {
+    streamResponse.mockResolvedValue(events(JSON.stringify({ ...files, html: "PRIVATE-SOURCE" })));
+    await expect(readGenerationResponse(await handleGeneration(request()), () => {})).rejects.toThrow("nem teljes HTML-dokumentumot");
     expect(streamResponse).toHaveBeenCalledOnce();
   });
   it("stops between source parts when the caller cancels", async () => {
