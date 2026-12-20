@@ -1,8 +1,9 @@
 import type { GenerationSources } from "./html-generation";
 
-// Conservative character budgets, not claims about the model's token window.
+// Conservative character budgets, not token counts. The existing model supports
+// 1,050,000 context tokens; 192k characters leaves ample space for instructions/output.
 export const DIRECT_SOURCE_CHARS = 48_000;
-export const PART_CHARS = 32_000;
+export const PART_CHARS = 192_000;
 export const MERGE_BATCH = 8;
 export const MAX_PIPELINE_CALLS = 40;
 export const REFERENCE_CHARS = 10_000;

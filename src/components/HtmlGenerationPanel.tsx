@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowDownToLine, Check, Copy, FileCode2, LoaderCircle, Sparkles, Square } from "lucide-react";
 import { copyText } from "@/lib/clipboard";
 import { deliverFile } from "@/lib/download";
@@ -44,9 +44,13 @@ export function HtmlGenerationPanel({ figmaDesign, initialInputs, sample = false
   const [result, setResult] = useState<{ files: GeneratedFiles; sources: string } | null>(null);
   const requestRef = useRef<AbortController | null>(null);
   useEffect(() => () => { requestRef.current?.abort(); }, []);
-  const sources = { figmaDesign, ...inputs };
-  const fingerprint = JSON.stringify(sources);
-  const plan = generationPlan(sources);
+  const sources = useMemo(() => ({ figmaDesign, ...inputs }), [figmaDesign, inputs]);
+  const fingerprint = useMemo(() => JSON.stringify(sources), [sources]);
+  const plan = useMemo(() => generationPlan(sources), [sources]);
+  const inputStats = useMemo(() => Object.fromEntries(fields.map(({ key }) => [key, {
+    lines: inputs[key] ? inputs[key].split("\n").length : 0,
+    kilobytes: (new TextEncoder().encode(inputs[key]).byteLength / 1024).toFixed(1),
+  }])), [inputs]);
   const ready = Object.values(inputs).every((value) => value.trim().length > 0);
   const stale = Boolean(result && result.sources !== fingerprint);
 
@@ -124,7 +128,7 @@ export function HtmlGenerationPanel({ figmaDesign, initialInputs, sample = false
           {cleanupError && <p role="alert" className="text-xs text-primary">{cleanupError}</p>}
         </div>}
         <textarea id={`${sample ? "sample" : "source"}-${field.key}`} value={inputs[field.key]} disabled={pending} onChange={(event) => { setInputs((current) => ({ ...current, [field.key]: event.target.value })); setMessage(""); if (field.key === "figmaCss") { setCleanup(null); setCleanupError(""); } }} className={`generator-code mono ${field.key === "figmaCss" ? "generator-full-css" : ""}`} placeholder={field.placeholder} spellCheck={false} autoCapitalize="off" autoCorrect="off" wrap="off" aria-describedby={`${sample ? "sample-hint" : "hint"}-${field.key}`} />
-        <div id={`${sample ? "sample-hint" : "hint"}-${field.key}`} className="mt-1.5 flex flex-wrap justify-between gap-1 text-[10px] text-muted-foreground"><span>{field.hint}</span><span className="mono">{inputs[field.key] ? inputs[field.key].split("\n").length : 0} sor · {(new TextEncoder().encode(inputs[field.key]).byteLength / 1024).toFixed(1)} KB</span></div>
+        <div id={`${sample ? "sample-hint" : "hint"}-${field.key}`} className="mt-1.5 flex flex-wrap justify-between gap-1 text-[10px] text-muted-foreground"><span>{field.hint}</span><span className="mono">{inputStats[field.key]?.lines} sor · {inputStats[field.key]?.kilobytes} KB</span></div>
       </div>)}
     </div>
     <div className="mt-5 border-t border-border pt-4">

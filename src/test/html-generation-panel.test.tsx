@@ -14,7 +14,7 @@ describe("generation controls", () => {
   it("blocks oversized call plans without making any request", () => {
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
-    render(<HtmlGenerationPanel figmaDesign={"x".repeat(4_300_000)} />);
+    render(<HtmlGenerationPanel figmaDesign={"x".repeat(7_000_000)} />);
     fillSources();
     expect(screen.getByRole("alert")).toHaveTextContent("Nem indult AI-hívás");
     const button = screen.getByRole("button", { name: "HTML és CSS generálása" });

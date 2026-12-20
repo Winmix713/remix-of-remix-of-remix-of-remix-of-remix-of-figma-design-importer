@@ -5,7 +5,7 @@ vi.mock("@lovable.dev/ai-gateway", async (original) => ({ ...await original<type
 import { handleGeneration } from "@/lib/html-generation.server";
 import { MAX_GENERATION_BYTES, readGenerationResponse } from "@/lib/html-generation";
 import { PaymentRequiredError, RequestRejectedError } from "@lovable.dev/ai-gateway";
-import { MULTIPASS_WARNING, SOURCE_KEYS } from "@/lib/generation-pipeline";
+import { MULTIPASS_WARNING, PART_CHARS, SOURCE_KEYS } from "@/lib/generation-pipeline";
 
 const sources = { figmaDesign: "const data={};", jsx: "<main>Hello</main>", jsxCss: "main{}", figmaCss: "main{color:red}" };
 const files = { html: '<!doctype html><html><head><link rel="stylesheet" href="styles.css"></head><body>Hello</body></html>', css: "main{color:red}", warnings: [] };
@@ -68,12 +68,22 @@ describe("generation server", () => {
     await readGenerationResponse(await handleGeneration(request(large)), () => {});
     const analysis = streamResponse.mock.calls.filter(([payload]) => payload.text.format.name === "source_reference");
     expect(analysis.map(([payload]) => payload.input[0].content.split("\n").slice(1).join("\n")).join("")).toBe(large.figmaCss);
-    expect(streamResponse.mock.calls.every(([payload]) => payload.truncation === "disabled" && payload.input[0].content.length < 48_000)).toBe(true);
+    expect(streamResponse.mock.calls.every(([payload]) => payload.truncation === "disabled" && payload.input[0].content.length < PART_CHARS + 1000)).toBe(true);
     expect(streamResponse.mock.calls.at(-1)?.[0].text.format.name).toBe("generated_files");
+  });
+  it("covers a 4.3-million-character file with 23 sequential analyses and one final call", async () => {
+    streamResponse.mockImplementation(async (payload) => events(JSON.stringify(payload.text.format.name === "source_reference" ? { reference: "Main layout reference" } : files)));
+    const figmaDesign = "x".repeat(4_300_000);
+    await readGenerationResponse(await handleGeneration(request({ ...sources, figmaDesign })), () => {});
+    const parts = streamResponse.mock.calls.filter(([payload]) => payload.text.format.name === "source_reference");
+    expect(parts).toHaveLength(23);
+    expect(parts.map(([payload]) => payload.input[0].content.split("\n").slice(1).join("\n")).join("")).toBe(figmaDesign);
+    expect(streamResponse).toHaveBeenCalledTimes(24);
+    expect(parts.every(([payload]) => payload.truncation === "disabled")).toBe(true);
   });
   it("merges long references hierarchically and includes all four source families", async () => {
     streamResponse.mockImplementation(async (payload) => events(JSON.stringify(payload.text.format.name === "source_reference" ? { reference: "R".repeat(1900) } : files)));
-    const large = Object.fromEntries(SOURCE_KEYS.map((key) => [key, `${key}:` + "x".repeat(180_000)]));
+    const large = Object.fromEntries(SOURCE_KEYS.map((key) => [key, `${key}:` + "x".repeat(1_000_000)]));
     const received: unknown[] = [];
     await readGenerationResponse(await handleGeneration(request(large)), (event) => received.push(event));
     const calls = streamResponse.mock.calls.map(([payload]) => payload);
@@ -112,7 +122,7 @@ describe("generation server", () => {
     await expect(readGenerationResponse(await handleGeneration(request()), () => {})).rejects.toThrow();
   });
   it("rejects high-call input before spending any AI credits", async () => {
-    const response = await handleGeneration(request({ ...sources, figmaDesign: "x".repeat(4_300_000) }));
+    const response = await handleGeneration(request({ ...sources, figmaDesign: "x".repeat(7_000_000) }));
     expect(response.status).toBe(422);
     expect(await response.json()).toMatchObject({ message: expect.stringContaining("Nem indult AI-hívás") });
     expect(streamResponse).not.toHaveBeenCalled();
@@ -120,7 +130,7 @@ describe("generation server", () => {
   it("stops on payment failure without retrying or generating final files", async () => {
     streamResponse.mockImplementationOnce(async () => events(JSON.stringify({ reference: "First part" })))
       .mockRejectedValueOnce(new PaymentRequiredError("Payment required"));
-    await expect(readGenerationResponse(await handleGeneration(request({ ...sources, figmaCss: "x".repeat(90_000) })), () => {})).rejects.toThrow(/új próbálkozás elölről indul/);
+    await expect(readGenerationResponse(await handleGeneration(request({ ...sources, figmaCss: "x".repeat(300_000) })), () => {})).rejects.toThrow(/új próbálkozás elölről indul/);
     expect(streamResponse).toHaveBeenCalledTimes(2);
   });
 });

@@ -1,5 +1,7 @@
 # Current work
 
+- [x] Speed up large-source generation with larger bounded analysis parts and avoid rescanning unchanged source text during progress updates; 88 tests pass, 4.3-million-character coverage and desktop/mobile flow verified with mocked AI output; 40-call ceiling retained.
+
 - [x] Add economical bounded analysis, complete call estimates and pre-inference safety checks; 86 tests pass, credit-failure recovery and desktop/mobile controls verified with mocked AI responses.
 
 - [x] Verify Figma export completeness against received data; missing layers, truncated text and actual 6001-layer browser download checked (Figma response mocked).
